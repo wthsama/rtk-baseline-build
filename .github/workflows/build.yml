@@ -1,0 +1,57 @@
+name: build-rtk-baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      rtk_ref:
+        description: "rtk-ai/rtk tag or commit"
+        default: "v1.3.0"
+        required: true
+      release_tag:
+        description: "Release tag to publish the binary under"
+        default: "v1.3.0-baseline"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Checkout rtk
+        uses: actions/checkout@v4
+        with:
+          repository: rtk-ai/rtk
+          ref: ${{ inputs.rtk_ref }}
+          path: src
+
+      - name: Add musl target
+        run: rustup target add x86_64-unknown-linux-musl
+
+      - name: Build (baseline x86-64, static)
+        working-directory: src
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64 -C target-feature=+crt-static"
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          cargo build --release --target x86_64-unknown-linux-musl --bin rtk
+          file target/x86_64-unknown-linux-musl/release/rtk
+          sha256sum target/x86_64-unknown-linux-musl/release/rtk
+
+      - name: Publish release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: rtk ${{ inputs.rtk_ref }} (baseline x86-64, static musl)
+          body: |
+            rtk ${{ inputs.rtk_ref }} built for x86-64 without AVX/AVX2.
+            RUSTFLAGS: -C target-cpu=x86-64 -C target-feature=+crt-static
+          files: src/target/x86_64-unknown-linux-musl/release/rtk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
